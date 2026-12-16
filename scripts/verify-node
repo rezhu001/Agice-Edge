@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Service readiness only. No model inference, outbound requests or admin permissions.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+exec ./edge-ssh 'bash -s' <<'REMOTE'
+set -euo pipefail
+loginctl show-user "$(id -un)" -p Linger
+for unit in agice-monitor agice-llama agice-4b agice-webui; do
+    printf '%-16s %s / %s\n' "$unit" "$(systemctl --user is-enabled "$unit")" "$(systemctl --user is-active "$unit")"
+    systemctl --user is-active --quiet "$unit"
+    systemctl --user is-enabled --quiet "$unit"
+done
+test "$(loginctl show-user "$(id -un)" -p Linger --value)" = yes
+python3 -B - <<'PY'
+import http.client
+import json
+import subprocess
+import time
+
+
+def fetch(port, path):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        conn.request("GET", path)
+        with conn.getresponse() as response:
+            if response.status != 200:
+                raise SystemExit(f"{port} {path}: HTTP {response.status}")
+            return json.load(response)
+    finally:
+        conn.close()
+
+
+listeners = [row.split()[3] for row in subprocess.check_output(["ss", "-lntH"], text=True).splitlines()]
+for port in (8080, 8084, 8787, 3000):
+    binds = [a for a in listeners if a.endswith(":" + str(port))]
+    if binds != [f"127.0.0.1:{port}"]:
+        raise SystemExit(f"Check bind address for {port}: {binds}")
+for port, model in ((8080, "qwen3.5-2b"), (8084, "qwen3.5-4b")):
+    if (fetch(port, "/health").get("status") != "ok"
+            or model not in [item["id"] for item in fetch(port, "/v1/models")["data"]]):
+        raise SystemExit(f"Check {model}")
+    print(model, "ok")
+if not fetch(3000, "/health").get("status") or not fetch(3000, "/api/config")["features"]["auth"]:
+    raise SystemExit("Check WebUI and login settings")
+print("Open WebUI ok")
+samples = fetch(8787, "/v1/history?limit=2880")["samples"]
+if (not samples or not 0 <= time.time() - samples[-1]["timestamp"] < 90
+        or fetch(8787, "/healthz").get("status") != "ok"):
+    raise SystemExit("Check monitor sampling and SQLite")
+print("SQLite samples", len(samples), "· free GiB", samples[-1]["root_free_gib"])
+PY
+REMOTE

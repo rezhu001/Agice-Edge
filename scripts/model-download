@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+mkdir -p "$HOME/agice-edge/models"
+cd "$HOME/agice-edge/models"
+case "${1:-2b}" in
+    2b) size=2B; sha=aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223 ;;
+    4b) size=4B; sha=00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4 ;;
+    *) echo 'usage: model-download [2b|4b]' >&2; exit 2 ;;
+esac
+name=Qwen3.5-$size
+file=$name-Q4_K_M.gguf
+if [[ ! -f "$file" ]]; then
+    for base in "https://modelscope.cn/models/unsloth/$name-GGUF/resolve/master" \
+                "https://hf-mirror.com/unsloth/$name-GGUF/resolve/main"; do
+        if curl -fsSL -C - --retry 2 --connect-timeout 12 --max-time 900 --speed-time 35 --speed-limit 10000 \
+            --proto '=https' --proto-redir '=https' -o "$file.part" "$base/$file"; then
+            echo "$sha  $file.part" | sha256sum -c -
+            mv -n "$file.part" "$file"
+            break
+        fi
+    done
+fi
+echo "$sha  $file" | sha256sum -c -

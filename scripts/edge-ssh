@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -eu
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+ssh_cmd=(ssh)
+if [[ -f "$root/.local/ssh_config.windows" ]]; then
+    d=$(wslpath -m "$root/.local")
+    ssh_cmd=(/mnt/c/Windows/System32/OpenSSH/ssh.exe -F "$d/ssh_config.windows"
+             -o "UserKnownHostsFile=\"$d/known_hosts\"")
+fi
+tty=(-T)
+if [[ ${1-} == -t ]]; then tty=(-tt); shift; fi
+exec "${ssh_cmd[@]}" "${tty[@]}" -o BatchMode=yes -o ConnectTimeout=8 \
+    -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 \
+    "${EDGE_HOST:-edge-01}" "$@"

@@ -1,0 +1,19 @@
+[Unit]
+Description=Agice local Open WebUI (rootless Podman)
+After=agice-llama.service agice-4b.service
+Wants=agice-llama.service agice-4b.service
+StartLimitBurst=3
+StartLimitIntervalSec=300
+
+[Service]
+WorkingDirectory=%h/agice-edge
+ExecStart=%h/agice-edge/tools/run-webui
+ExecStop=/usr/bin/podman stop --ignore -t 20 agice-webui
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=10
+UMask=0077
+Delegate=yes
+
+[Install]
+WantedBy=default.target

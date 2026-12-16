@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -eu
+cd -- "$(dirname -- "$0")"
+./edge-ssh 'umask 077; cat > ~/agice-edge/tools/install-cached' < install-cached
+exec ./edge-ssh -t 'bash ~/agice-edge/tools/install-cached --apply'

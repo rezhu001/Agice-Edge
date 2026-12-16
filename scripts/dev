@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Only set toolchain paths for this child process.
+set -euo pipefail
+dir=$HOME/agice-edge/dev/usr
+export PATH="$dir/bin:$PATH"
+export LD_LIBRARY_PATH="$dir/lib/aarch64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export CMAKE_PREFIX_PATH="$dir${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+export CPLUS_INCLUDE_PATH="$dir/include/aarch64-linux-gnu${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}"
+gccdir=$(dirname "$(gcc -print-libgcc-file-name)")
+export COMPILER_PATH="$gccdir${COMPILER_PATH:+:$COMPILER_PATH}"
+export LIBRARY_PATH="$gccdir:$dir/lib/aarch64-linux-gnu${LIBRARY_PATH:+:$LIBRARY_PATH}"
+if [[ ${1-} == venv && $# == 2 ]]; then
+    [[ ! -e "$2" ]] || { echo 'Choose a new venv path.' >&2; exit 1; }
+    python3 -m venv --without-pip "$2"
+    pip_wheel=("$dir"/share/python-wheels/pip-*.whl)
+    PYTHONPATH="${pip_wheel[0]}" "$2/bin/python" -m pip --disable-pip-version-check install --no-index --find-links "$dir/share/python-wheels" pip setuptools
+    exit 0
+fi
+if [[ $# -lt 1 || "$1" == venv ]]; then echo 'usage: dev venv NEW_PATH | dev COMMAND [args...]' >&2; exit 2; fi
+exec "$@"

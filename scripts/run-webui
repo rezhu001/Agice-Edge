@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$HOME/agice-edge"
+umask 077
+mkdir -p data/webui
+if [[ ! -s data/webui-secret.env ]]; then
+    (set -o noclobber; printf 'WEBUI_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > data/webui-secret.env)
+fi
+image=8c8898732b4348a3ccd89e7167a6f7cf9a4289ff107100ba3398c0b0708a03f9
+# Podman 4 may leave an exited --rm container behind when systemd stops the service.
+# Reclaim only our disposable container. Never force-stop another workload or delete volumes.
+if podman container exists agice-webui; then
+    fmt='{{.State.Status}} {{.Image}} {{.Id}} {{.HostConfig.AutoRemove}} {{range .Mounts}}{{.Source}} {{.Destination}} {{end}}'
+    read -r status old_image cid disposable src dst extra < <(podman inspect --type container --format "$fmt" agice-webui)
+    if [[ "$status" != exited || "$old_image" != "$image" || "$disposable" != true ||
+          "$src" != "$PWD/data/webui" || "$dst" != /app/backend/data || -n "$extra" ]]; then
+        echo "Unexpected agice-webui container. Inspect it before starting the service." >&2
+        exit 1
+    fi
+    podman rm --ignore "$cid"
+fi
+exec /usr/bin/podman run --rm --name agice-webui --pull=never --network=host \
+    --security-opt=no-new-privileges --cap-drop=all --no-healthcheck \
+    --env-file data/webui-secret.env -v "$PWD/data/webui:/app/backend/data" \
+    -e HOST=127.0.0.1 -e PORT=3000 -e WEBUI_AUTH=true \
+    -e ENABLE_SIGNUP=false -e ENABLE_INITIAL_ADMIN_SIGNUP=true -e DEFAULT_MODELS=qwen3.5-2b \
+    -e 'OPENAI_API_BASE_URLS=http://127.0.0.1:8084/v1;http://127.0.0.1:8080/v1' \
+    -e 'OPENAI_API_KEYS=local-only;local-only' \
+    -e ENABLE_OLLAMA_API=false -e ENABLE_VERSION_UPDATE_CHECK=false \
+    -e OFFLINE_MODE=true -e HF_HUB_OFFLINE=1 -e ENABLE_PERSISTENT_CONFIG=false \
+    -e WEBUI_URL=http://127.0.0.1:13000 -e CORS_ALLOW_ORIGIN=http://127.0.0.1:13000 \
+    "$image"

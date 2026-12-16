@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+if (( $# == 0 )); then
+    echo '用法：./scripts/ask-node "现在主机状态怎么样？"' >&2
+    exit 2
+fi
+printf '%s' "$*" | ./edge-ssh 'python3 -B ~/agice-edge/agent/ask.py'

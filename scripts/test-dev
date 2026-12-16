@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Board-only smoke test. Outputs remain under the private cache for inspection.
+set -euo pipefail
+umask 077
+cd "$HOME/agice-edge"
+work=$(mktemp -d "$PWD/cache/test-dev.XXXXXXXX")
+cat > "$work/CMakeLists.txt" <<'CMAKE'
+cmake_minimum_required(VERSION 3.15)
+project(edge_example LANGUAGES CXX)
+add_executable(edge_example main.cpp)
+target_link_libraries(edge_example PRIVATE curl)
+CMAKE
+cat > "$work/main.cpp" <<'CPP'
+#include <curl/curl.h>
+#include <iostream>
+int main() { std::cout << "ARM64 C++ OK, " << curl_version() << std::endl; }
+CPP
+tools/dev cmake -S "$work" -B "$work/build"
+tools/dev cmake --build "$work/build"
+"$work/build/edge_example"
+tools/dev venv "$work/venv"
+"$work/venv/bin/python" -Im pip --version

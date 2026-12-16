@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Run in the WSL shell on the Windows management PC. Keep this session open.
+set -eu
+cd -- "$(dirname -- "$0")/.."
+ssh_cmd=(ssh)
+if [[ -f .local/ssh_config.windows ]]; then
+    d=$(wslpath -m "$PWD/.local")
+    ssh_cmd=(/mnt/c/Windows/System32/OpenSSH/ssh.exe -F "$d/ssh_config.windows"
+        -o "UserKnownHostsFile=\"$d/known_hosts\"")
+fi
+echo 'Monitor http://127.0.0.1:18787   Qwen http://127.0.0.1:18085   Open WebUI http://127.0.0.1:13000'
+exec "${ssh_cmd[@]}" -N -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 \
+    -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
+    -L 127.0.0.1:18787:127.0.0.1:8787 -L 127.0.0.1:18085:127.0.0.1:8080 \
+    -L 127.0.0.1:13000:127.0.0.1:3000 "${EDGE_HOST:-edge-01}"

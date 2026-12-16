@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Debian 12 arm64 only. Extract a project-private toolchain, never install system packages.
+set -euo pipefail
+umask 077
+[[ $(uname -m) == aarch64 && $(cut -d. -f1 /etc/debian_version) == 12 ]]
+root=$HOME/agice-edge
+index=$root/cache/bookworm
+tools=$root/dev
+mkdir -p "$root/cache/dev" "$tools"
+cd "$root/cache/dev"
+# cache-base.py has already refreshed this isolated signed package index.
+[[ -s "$index/cache-base.list" ]] || { echo 'Prepare cache-base.py first.' >&2; exit 1; }
+aptopts=(-o "Dir::Etc::sourcelist=$index/cache-base.list" -o Dir::Etc::sourceparts=-
+         -o "Dir::State::lists=$index/lists" -o Dir::Cache::pkgcache="" -o Dir::Cache::srcpkgcache=""
+         -o Acquire::Languages=none -o Acquire::ForceIPv4=true -o Acquire::Retries=2)
+packages=(cmake cmake-data librhash0 libuv1 g++-12 libstdc++-12-dev libcurl4-openssl-dev
+          python3.11-venv python3-pip-whl python3-setuptools-whl)
+# Do not extract stale versions from an older download directory.
+staging=$(mktemp -d "$PWD/archives.XXXXXXXX")
+cd "$staging"
+apt-get "${aptopts[@]}" --print-uris download "${packages[@]}" > package-uris
+python3 - "$root/tools/cache-base.py" "${#packages[@]}" <<'PY'
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+import runpy
+import sys
+
+fetch = runpy.run_path(sys.argv[1])["fetch"]
+jobs = []
+for row in Path("package-uris").read_text().splitlines():
+    url, name, length, digest = row.split()
+    key = unquote(urlparse(url.strip("'")).path.removeprefix("/"))
+    if (not key.startswith(("debian/pool/", "debian-security/pool/"))
+        or ".." in key.split("/") or Path(name).name != name
+        or not name.endswith(".deb") or not digest.startswith("SHA256:")):
+        raise ValueError("Invalid apt package description")
+    jobs.append((key, digest.split(":")[1], Path(name)))
+if len(jobs) != int(sys.argv[2]):
+    raise ValueError("Missing development package")
+with ThreadPoolExecutor(6) as pool:
+    list(pool.map(lambda args: fetch(*args), jobs))
+PY
+sha256sum ./*.deb > SHA256SUMS
+for file in ./*.deb; do dpkg-deb -x "$file" "$tools"; done
+ln -sfn aarch64-linux-gnu-g++-12 "$tools/usr/bin/g++"
+ln -sfn g++ "$tools/usr/bin/c++"
+# Satisfy relative development symlinks with the board's existing shared libraries.
+lib="$tools/usr/lib/aarch64-linux-gnu"
+ln -sfn /usr/lib/aarch64-linux-gnu/libcurl.so.4 "$lib/libcurl.so"
+ln -sfn /usr/lib/aarch64-linux-gnu/libstdc++.so.6 "$lib/libstdc++.so.6"
+echo "Ready: $tools"

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+cd "$HOME/agice-edge"
+lib="$PWD/compat/usr/lib/aarch64-linux-gnu"
+for backend in "$PWD"/llama/libggml-cpu-*.so; do
+    [[ -e "$lib/${backend##*/}" ]] || ln -s "$backend" "$lib/"
+done
+exec "$lib/ld-linux-aarch64.so.1" --library-path "$lib:$PWD/llama" "$PWD/llama/llama-server" "$@"

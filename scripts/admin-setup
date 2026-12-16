@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -eu
+case "${1-}" in
+    ""|--backup-only) ;;
+    *) echo 'usage: scripts/admin-setup [--backup-only]' >&2; exit 2 ;;
+esac
+cd -- "$(dirname -- "$0")"
+./edge-ssh 'umask 077; mkdir -p ~/agice-edge/tools && cat > ~/agice-edge/tools/prepare-admin' < prepare-admin
+exec ./edge-ssh -t "bash ~/agice-edge/tools/prepare-admin ${1-}"

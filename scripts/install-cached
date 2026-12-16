@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Review or install a narrow selection from an offline Debian mirror with signed Release files.
+set -euo pipefail
+umask 077
+cd "$HOME/agice-edge"
+mkdir -p logs
+mirror="$PWD/cache/bookworm/mirror"
+pkgs=(podman uidmap slirp4netns fuse-overlayfs openssl openssh-server openssh-client ca-certificates libssl3 curl libcurl4 libnghttp2-14 libexpat1 git)
+[[ -f "$mirror/debian/dists/bookworm/InRelease" && -f "$mirror/debian-security/dists/bookworm-security/InRelease" ]]
+deblist() {
+    printf 'deb [arch=arm64 signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] file:%s/debian bookworm main\n' "$mirror"
+    printf 'deb [arch=arm64 signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] file:%s/debian-security bookworm-security main\n' "$mirror"
+}
+if [[ ${1-} == --apply ]]; then
+    if pgrep -x apt-get > /dev/null || pgrep -x dpkg > /dev/null; then
+        echo 'Another package operation is still running. Wait until it finishes or stop only the old index refresh.' >&2
+        exit 1
+    fi
+    sudo -v
+    work=$(sudo mktemp -d /var/tmp/agice-apt.XXXXXXXX)
+    sudo install -d -m 0755 "$work/lists/partial"
+    deblist | sudo tee "$work/agice.list" >/dev/null
+    run=(sudo env LC_ALL=C apt-get)
+    sudo /usr/sbin/sshd -t
+else
+    work=$(mktemp -d "$PWD/cache/preview.XXXXXXXX")
+    mkdir -p "$work/lists/partial"
+    deblist > "$work/agice.list"
+    run=(env LC_ALL=C apt-get)
+fi
+options=(-o "Dir::Etc::sourcelist=$work/agice.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$work/lists"
+    -o Dir::Cache::pkgcache="" -o Dir::Cache::srcpkgcache="" -o Acquire::Languages=none -o Acquire::Retries=0
+    -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false
+    -o Acquire::IndexTargets::deb::DEP-11-icons::DefaultEnabled=false
+    -o Acquire::IndexTargets::deb::DEP-11-icons-small::DefaultEnabled=false
+    -o APT::Update::Error-Mode=any -o Acquire::By-Hash=false -o Acquire::CompressionTypes::Order::=uncompressed)
+"${run[@]}" "${options[@]}" update
+plan=logs/targeted-update-plan.log
+"${run[@]}" "${options[@]}" --no-install-recommends -s install "${pkgs[@]}" | tee "$plan"
+if grep -Eq '^(Remv |Inst (linux-|u-boot|radxa-|firmware-|network-manager|initramfs-tools|systemd|libc6 ))' "$plan"; then
+    echo 'Unexpected system change, review the plan.' >&2
+    exit 1
+fi
+if [[ ${1-} == --apply ]]; then
+    sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get "${options[@]}" --no-install-recommends --no-remove -o Dpkg::Options::=--force-confold -y install "${pkgs[@]}" 2>&1 | tee logs/targeted-updates.log
+    sudo /usr/sbin/sshd -t
+    systemctl is-active ssh
+    podman --version
+    sudo dpkg --audit
+fi

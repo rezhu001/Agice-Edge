@@ -1,0 +1,18 @@
+{
+  "core": 0,
+  "expected": 812,
+  "first_call_ms": 6.751,
+  "image_sha256": "a827cc9060d15cd34b1b5ac512f4d6d8366416a5874a2075951991cbacef78d4",
+  "model_sha256": "f56ade1677a2081e4bd8dbc84541b6d5da64654244c4ecb04f59f8d5c13006bf",
+  "passed": true,
+  "score": 0.99968,
+  "source_commit": "2c723177a94fac65cbc036d722907ddbc91980cf",
+  "top1": 812,
+  "driver": "0.9.8",
+  "runtime": "2.0.0b0",
+  "compiler": "2.3.2",
+  "warnings": [
+    "Model compiler 2.3.2 differs from system runtime 2.0.0b0."
+  ],
+  "scope": "One public image on NPU core 0. Timing excludes loading, initialization, JPEG decoding, softmax and postprocessing."
+}

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run the same read-only inventory via native SSH or the Windows SSH client in WSL.
+set -eu
+cd -- "$(dirname -- "$0")/.."
+target=edge-01
+if [[ $# -gt 0 && $1 != --online ]]; then
+    target=$1
+    shift
+fi
+if [[ $# -gt 1 || ($# == 1 && $1 != --online) ]]; then
+    echo "usage: scripts/check-node [SSH_ALIAS] [--online]" >&2
+    exit 2
+fi
+if [[ ! $target =~ ^[a-zA-Z0-9][a-zA-Z0-9_.@-]*$ ]]; then
+    echo "Expected an SSH alias or user@host" >&2
+    exit 2
+fi
+ssh_cmd=(ssh)
+if [[ -f .local/ssh_config.windows ]]; then
+    # Forward slashes preserve the UNC path in OpenSSH's option parser.
+    winroot=$(wslpath -m "$PWD/.local")
+    ssh_cmd=(/mnt/c/Windows/System32/OpenSSH/ssh.exe -F "$winroot/ssh_config.windows"
+             -o "UserKnownHostsFile=\"$winroot/known_hosts\"")
+fi
+exec "${ssh_cmd[@]}" -T -o BatchMode=yes -o ConnectTimeout=6 -o StrictHostKeyChecking=yes \
+    "$target" python3 -B - "$@" < scripts/inspect_node.py

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run the same local test set on either live service. No tools are executed by the model.
+set -eu
+cd -- "$(dirname -- "$0")/.."
+case "${1-}" in
+    2b) port=8080 ;;
+    4b) port=8084 ;;
+    *) echo 'usage: scripts/eval-node 2b|4b [--structured]' >&2; exit 2 ;;
+esac
+if [[ $# -gt 2 || ($# == 2 && $2 != --structured) ]]; then
+    echo 'usage: scripts/eval-node 2b|4b [--structured]' >&2
+    exit 2
+fi
+exec ./scripts/edge-ssh "python3 -B - --url http://127.0.0.1:$port/v1/chat/completions --model qwen3.5-$1 ${2-}" < eval/agice_eval.py

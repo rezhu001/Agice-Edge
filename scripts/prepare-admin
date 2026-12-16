@@ -1,0 +1,32 @@
+#!/bin/bash
+# Run as a regular user, via an interactive SSH terminal.
+set -euo pipefail
+umask 077
+cd "$HOME/agice-edge"
+mkdir -p backups logs
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+archive="backups/boot-full-$stamp.tar.gz"
+echo "Backing up /boot, /config and the active kernel modules first."
+sudo -v
+sudo tar -C / --numeric-owner --xattrs --acls -czf - boot config "lib/modules/$(uname -r)" > "$archive.part"
+tar -tzf "$archive.part" > "$archive.list"
+grep -Fxq "boot/vmlinuz-$(uname -r)" "$archive.list"
+grep -Fxq "boot/extlinux/extlinux.conf" "$archive.list"
+grep -Fxq "lib/modules/$(uname -r)/modules.dep.bin" "$archive.list"
+mv "$archive.part" "$archive"
+sha256sum "$archive" > "$archive.sha256"
+echo "Backup verified. Enabling the user service manager at boot."
+sudo loginctl enable-linger "$(id -un)"
+if [[ ${1-} == --backup-only ]]; then exit 0; fi
+echo "Refreshing Debian indexes, no kernel or distribution upgrade."
+sudo apt-get -o Acquire::Languages=none -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update 2>&1 | tee "logs/apt-update-$stamp.log"
+packages=(python3-venv cmake g++ make libcurl4-openssl-dev podman uidmap slirp4netns fuse-overlayfs)
+simulate="logs/apt-plan-$stamp.log"
+LC_ALL=C apt-get -s --no-install-recommends install "${packages[@]}" | tee "$simulate"
+if grep -Eq '^(Remv |Inst (linux-|u-boot|radxa-|firmware-|network-manager|openssh-|initramfs-tools|systemd)[^ ]*)' "$simulate"; then
+    echo "Stop. Boot, network, or service-manager change needs review."
+    exit 1
+fi
+sudo apt-get --no-install-recommends --no-remove -y install "${packages[@]}"
+LC_ALL=C apt-get -s upgrade > "logs/upgrade-review-$stamp.log"
+echo "Admin checks complete. Full upgrade was not run."

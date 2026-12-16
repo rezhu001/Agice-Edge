@@ -1,0 +1,17 @@
+[Unit]
+Description=Agice Edge local node monitor
+After=network.target
+
+[Service]
+WorkingDirectory=%h/agice-edge/monitor
+Environment=PYTHONPATH=%h/agice-edge/monitor/deps
+Environment=AGICE_DB=%h/agice-edge/data/metrics.sqlite3
+ExecStart=/usr/bin/python3 -B node_api.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=384M
+
+[Install]
+WantedBy=default.target

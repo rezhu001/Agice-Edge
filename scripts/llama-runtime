@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Isolate a newer ARM64 dynamic loader and C/C++ runtimes without changing Debian 12.
+set -euo pipefail
+umask 077
+test "$(uname -m)" = aarch64
+prefix=$HOME/agice-edge
+mkdir -p "$prefix/cache/trixie/lists/partial" "$prefix/compat" "$prefix/llama"
+cd "$prefix/cache/trixie"
+echo 'deb [arch=arm64 signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://mirrors.aliyun.com/debian trixie main' > deps.list
+aptopts=(-o "Dir::Etc::sourcelist=$PWD/deps.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists"
+         -o Dir::Cache::pkgcache="" -o Dir::Cache::srcpkgcache="" -o Acquire::Languages=none -o 'APT::Update::Post-Invoke::=/bin/true' -o Acquire::Retries=2)
+apt-get "${aptopts[@]}" update
+apt-get "${aptopts[@]}" download libc6/trixie libstdc++6/trixie libgcc-s1/trixie libgomp1/trixie
+for deb in *.deb; do dpkg-deb -x "$deb" "$prefix/compat"; done
+sha256sum *.deb > runtime.sha256
+cd "$prefix/cache"
+sha=4968070211299844f27eace7a427f02d1dbd67fa1e1eac0d94360c41f1efb01d
+if [[ ! -e llama.tar.gz ]]; then
+    curl -fLSs --retry 2 https://github.com/ggml-org/llama.cpp/releases/download/b13361/llama-b13361-bin-ubuntu-arm64.tar.gz -o llama.tar.gz
+fi
+echo "$sha  llama.tar.gz" | sha256sum -c -
+tar -xzf llama.tar.gz --strip-components=1 -C "$prefix/llama"

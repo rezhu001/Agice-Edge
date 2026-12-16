@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agice Edge · 节点状态</title>
+<style>
+:root {color-scheme:light dark;--bg:#f5f7f8;--ink:#152631;--muted:#506576;--line:#d7dfe3;--surface:#fff;--cpu:#05735f;--mem:#4160bb;--warn:#9d5312}
+@media(prefers-color-scheme:dark){:root{--bg:#11191f;--ink:#e5eeef;--muted:#a5b6bf;--line:#35434d;--surface:#18252c;--cpu:#64d1b5;--mem:#98afff;--warn:#ffa966}}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:920px;margin:0 auto;padding:5vh 4vw}header,footer,.row{display:flex;gap:10px 18px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1,h2{font-weight:600;margin:0}h1{font-size:1.45rem}h2{font-size:1rem}
+small,footer,dt{font-size:.875rem;color:var(--muted)}
+section,dl{border:1px solid var(--line);background:var(--surface);border-radius:14px;margin:22px 0;padding:20px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr));gap:22px}
+dd{font-size:1.55rem;font-weight:600;margin:4px 0 0}
+#model,#health,.cpu{color:var(--cpu)}#model.warn,#health.warn{color:var(--warn)}.mem{color:var(--mem)}
+canvas{width:100%;height:210px;display:block;margin:12px 0}
+@media(max-width:480px){dl{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px;gap:16px 8px}dd{font-size:1.2rem}section{padding:14px}}
+</style>
+<main>
+<header><h1>Agice Edge · 节点状态</h1><span id="health" role="status">正在读取</span></header>
+<dl>
+<div><dt>CPU 使用率</dt><dd id="cpu">—</dd><small id="uptime"></small></div>
+<div><dt>内存占用</dt><dd id="mem">—</dd><small id="memory"></small></div>
+<div><dt>根分区可用</dt><dd id="disk">—</dd><small id="total"></small></div>
+<div><dt>芯片温度</dt><dd id="soc">—</dd><small id="npu"></small></div>
+</dl>
+<section>
+<div class="row"><h2>资源使用趋势</h2><div class="row"><span class="cpu">实线 · CPU</span><span class="mem">虚线 · 内存</span></div></div>
+<canvas role="img" aria-label="最近采样时段的 CPU 与内存使用百分比"></canvas>
+<div class="row"><small id="period">等待历史记录</small><small id="count"></small></div>
+</section>
+<footer><span id="model"></span><span id="last"></span></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const show = (id,value) => $(id).textContent=value;
+const format = (v,unit) => Number.isFinite(v) ? v+unit : '—';
+const clock = t => new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false});
+const canvas=document.querySelector('canvas');
+let samples=[];
+function draw(){
+ const c=canvas.getContext('2d'),w=canvas.clientWidth,h=canvas.clientHeight;
+ const theme=getComputedStyle(document.documentElement),color=key=>theme.getPropertyValue('--'+key).trim();
+ const dpr=window.devicePixelRatio||1;canvas.width=w*dpr;canvas.height=h*dpr;c.scale(dpr,dpr);
+ c.font='12px system-ui';c.textBaseline='middle';c.textAlign='right';
+ const y=v=>h-12-(h-24)*v/100;
+ for(const v of [0,25,50,75,100]){
+   c.fillStyle=color('muted');c.fillText(v+'%',37,y(v));c.fillStyle=color('line');c.fillRect(46,y(v),w-52,1)
+ }
+ if(!samples.length)return;
+ const start=samples[0].timestamp,span=Math.max(1,samples.at(-1).timestamp-start);
+ for(const [field,ink,dash] of [['cpu_pct','cpu',[]],['mem_pct','mem',[6,4]]]){
+   c.strokeStyle=c.fillStyle=color(ink);c.lineWidth=2;c.setLineDash(dash);c.beginPath();
+   let prev=null;
+   for(const s of samples){
+     if(!Number.isFinite(s[field])){prev=null;continue}
+     const px=46+(w-52)*(s.timestamp-start)/span,py=y(s[field]);
+     if(prev===null||s.timestamp-prev>75){c.moveTo(px,py);c.fillRect(px-1.5,py-1.5,3,3)}
+     else c.lineTo(px,py);
+     prev=s.timestamp
+   }
+   c.stroke()
+ }
+}
+async function get(path){
+ const res=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(5000)});
+ if(!res.ok)throw Error();return res.json()
+}
+async function refresh(){
+ try {
+   const [s,history,ok]=await Promise.all([get('/v1/status'),get('/v1/history?limit=120').catch(()=>null),get('/healthz').catch(()=>null)]);
+   const good=ok?.status==='ok'&&history;
+   show('health',good?'监控在线':'采样或历史记录异常');$('health').classList.toggle('warn',!good);
+   show('cpu',format(s.cpu_pct,'%'));show('mem',format(s.mem_pct,'%'));
+   show('uptime','已运行 '+Math.floor(s.uptime_s/3600)+' 小时 '+Math.floor(s.uptime_s/60%60)+' 分钟');
+   show('memory',s.mem_used_gib+' / '+s.mem_total_gib+' GiB');show('disk',format(s.root_free_gib,' GiB'));
+   show('total','共 '+s.root_total_gib+' GiB');show('soc',format(s.soc_c,' °C'));show('npu','NPU '+format(s.npu_c,' °C'));
+   const state = v => v==='ok'?'在线':'暂不可用';
+   show('model','Qwen3.5 · 2B '+state(s.model)+' · 4B '+state(s.model_4b));
+   $('model').classList.toggle('warn',s.model!=='ok'||s.model_4b!=='ok');
+   show('last','采样时间 '+new Date(s.timestamp*1000).toLocaleString('zh-CN',{hour12:false}));
+   samples=history?.samples||[];draw();
+   show('period',samples.length>1?clock(samples[0].timestamp)+' – '+clock(samples.at(-1).timestamp):history?'等待更多样本':'历史记录不可用');
+   show('count',samples.length+' 个样本 · 每 30 秒采集')
+ }catch{show('health','连接失败，显示上次数据');$('health').classList.add('warn')}
+}
+new ResizeObserver(draw).observe(canvas);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+refresh();setInterval(refresh,15000)
+</script>
+</html>
